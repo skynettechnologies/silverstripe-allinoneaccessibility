@@ -30,19 +30,19 @@ class SilverstripeAllinoneaccessibilitySiteConfig extends Extension
         Requirements::javascript('https://code.jquery.com/jquery-3.6.4.min.js');
        
 
-Requirements::javascript(
-    'skynettechnologies/silverstripe-allinoneaccessibility:client/dist/javascript/jquery.aioa.js'
-);
+// Requirements::javascript(
+//     'skynettechnologies/silverstripe-allinoneaccessibility:client/dist/javascript/jquery.aioa.js'
+// );
 
-Requirements::css(
-    'skynettechnologies/silverstripe-allinoneaccessibility:client/dist/css/jquery.aioa.css'
-);
-        Requirements::customScript(
-            <<<JS
-        (function($) {
-           console.log("Custom Js");
-        })(jQuery);
-        JS
-        );
+// Requirements::css(
+//     'skynettechnologies/silverstripe-allinoneaccessibility:client/dist/css/jquery.aioa.css'
+// );
+//         Requirements::customScript(
+//             <<<JS
+//         (function($) {
+//            console.log("Custom Js");
+//         })(jQuery);
+//         JS
+//         );
     }
 }
