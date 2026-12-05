@@ -9,11 +9,10 @@
 
 *, *::before, *::after { box-sizing: border-box; }
 [hidden] { display: none !important; }
-
-body {
+body.aioa-page {
   margin: 0;
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  font-size: 15px;
+  font-size: 15px !important;
   line-height: 1.5;
   color: var(--text);
   background: var(--bg);
@@ -33,7 +32,7 @@ button, input, select { font: inherit; color: inherit; }
 
 /* ---------- Page ---------- */
 
-.aioa-page { max-width: 900px; margin: 0 auto; padding: 24px 20px 44px; }
+.aioa-page { max-width: 900px; margin: 0 auto; font-size: 15px; padding: 24px 20px 44px; }
 
 /* ---------- Header ---------- */
 

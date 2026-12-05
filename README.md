@@ -89,8 +89,8 @@ English (USA), English (UK), English (Australian), English (Canadian), English (
 
 ## Prerequisites
 
-- SilverStripe CMS ^6.1
-- SilverStripe Framework ^6.1
+- Silverstripe CMS ^6.1
+- Silverstripe Framework ^6.1
 
 - Tested and verified on Silverstripe 6.2
 
@@ -116,10 +116,10 @@ Check out our [**Silverstripe WCAG accessibility widget installation steps**](ht
 
 ## Configuration
 
-* To customize your “All in One Accessibility” Extension, Go to the Admin->Allinoneaccessibility menu.
+* To customize your “All in One Accessibility” Extension, Go to the Admin->All in One Accessibility menu.
 
 ## Live Demo
-https://silverstripe.skynettechnologies.us/silverstripe/
+https://silverstripe.skynettechnologies.us/
 
 ## Demo
 

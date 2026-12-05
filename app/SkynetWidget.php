@@ -20,19 +20,6 @@ require_once __DIR__ . '/config.php';
 
 class SkynetWidget
 {
-    // Widget position for mobile (Paid Features): missing from widget-settings, see withMobileFields()
-    private const MOBILE_FIELDS = [
-        'is_mobile_position',
-        'is_widget_custom_position_mobile',
-        'widget_position_mobile',
-        'widget_position_top_mobile',
-        'widget_position_bottom_mobile',
-        'widget_position_left_mobile',
-        'widget_position_right_mobile',
-        'widget_position_vertical_center_offset_mobile',
-        'widget_position_horizontal_center_offset_mobile',
-    ];
-
     /* =======================================================================
      * Validation helpers
      * ===================================================================== */
@@ -136,32 +123,34 @@ class SkynetWidget
     }
 
     /**
-     * Dashboard sign-in link of a paid plan: "manage_domain" from check-website.
-     * The page loads it once the plan is known as paid, so the "Dashboard" button
-     * opens it at once. Only the link is passed on; api_key and the rest stay here.
+     * "Dashboard" button: the dashboard sign-in link, "manage_domain" from check-website.
+     * Asked for only when the button is clicked: the page opens
+     * GET route.php?action=openDashboard&url=<domain> in a new tab, and route.php redirects
+     * that tab (302) to the link. The link never reaches the settings page's JavaScript;
+     * api_key and the rest of check-website stay here. Only https links are used.
      * An unknown website gets an empty manage_domain.
      *
      * @param array $req ['url' => domain]
-     * @return string    JSON: {"link": "https://..."} | {"error": "..."}
+     * @return array     ['location' => 'https://...'] | ['status' => 400 | 404 | 502, 'error' => '...']
      */
-    public static function getDashboardLink($req)
+    public static function dashboardRedirect($req): array
     {
         $url = self::normalizeDomain($req['url'] ?? '');
         if (!self::isValidDomain($url)) {
-            return json_encode(['error' => 'A valid domain is required, for example example.com or localhost.']);
+            return ['status' => 400, 'error' => 'A valid domain is required, for example example.com or localhost.'];
         }
 
         $res = self::post(AIOA_CHECK_WEBSITE_API, ['domain' => $url]);
         if ($res === null) {
-            return json_encode(['error' => 'Unable to load the dashboard link right now.']);
+            return ['status' => 502, 'error' => 'Unable to load the dashboard link right now.'];
         }
 
         $link = (string) ($res['manage_domain'] ?? '');
-        if (!preg_match('#^https://#i', $link)) {
-            return json_encode(['error' => 'No dashboard link was found for ' . $url . '.']);
+        if (!preg_match('#^https://\S+$#i', $link)) {
+            return ['status' => 404, 'error' => 'No dashboard link was found for ' . $url . '.'];
         }
 
-        return json_encode(['link' => $link]);
+        return ['location' => $link];
     }
 
     /**
@@ -209,6 +198,8 @@ class SkynetWidget
      *   name            the admin's name, or the website when the platform sent none
      *   email           the admin's email, or no-reply@<website> (without "www.") when the platform sent none
      *   no_required_eu  '0' the admin is in the EU, '1' not in the EU (ipapi.co in_eu, checked by the browser)
+     *   aioa_icon_type, aioa_icon_size, aioa_icon_size_mb
+     *                   the widget icon defaults for a new website: icon type 1, Medium size on desktop and mobile
      *
      * @return array|null Raw API response
      */
@@ -241,6 +232,10 @@ class SkynetWidget
             'transaction_id'  => '',
             'subscr_id'       => '',
             'payment_source'  => '',
+            // Widget icon defaults for a new website: icon type 1, Medium size on desktop and mobile
+            'aioa_icon_type'    => 'aioa-icon-type-1',
+            'aioa_icon_size'    => 'aioa-medium-icon',
+            'aioa_icon_size_mb' => 'aioa-medium-icon',
         ];
 
         return self::apiPost('add-user-domain', $postFields);
@@ -261,33 +256,25 @@ class SkynetWidget
         if (empty($res['Data']) || !is_array($res['Data'])) {
             return null;
         }
-        return self::withMobileFields($url, $res['Data']);
+        return self::withPlanStatus($url, $res['Data']);
     }
 
     /**
-     * Add the widget position for mobile (Paid Features) to the settings of a paid plan.
-     * widget-settings leaves these fields out; the widget's own settings endpoint
-     * (AIOA_WIDGET_SETTINGS_API) returns them. Fields widget-settings already sent win.
-     * When the call fails the settings are returned as they are and the page uses its defaults.
+     * Add plan_expired (true / false) to the settings of a paid plan. widget-settings keeps
+     * is_free_widget = 0 after a paid plan expires; check-website says plan_status "expired"
+     * (status 3). The page then shows the website like the free plan. Only plan_expired is
+     * passed on: check-website also holds the dashboard links and the api_key.
+     * When check-website can't be reached or has no plan status, the plan stays paid.
      */
-    private static function withMobileFields(string $url, array $data): array
+    private static function withPlanStatus(string $url, array $data): array
     {
-        // Same rule as the page: anything but is_free_widget = 1 is a paid plan
         if ((int) ($data['is_free_widget'] ?? 0) === 1) {
             return $data;
         }
 
-        $res = self::post(AIOA_WIDGET_SETTINGS_API, ['website_url' => $url]);
-        $widget = $res['Data'] ?? null;
-        if (!is_array($widget)) {
-            return $data;
-        }
-
-        foreach (self::MOBILE_FIELDS as $field) {
-            if (!array_key_exists($field, $data) && array_key_exists($field, $widget)) {
-                $data[$field] = $widget[$field];
-            }
-        }
+        $res = self::post(AIOA_CHECK_WEBSITE_API, ['domain' => $url]);
+        $data['plan_expired'] = is_array($res)
+            && (strtolower(trim((string) ($res['plan_status'] ?? ''))) === 'expired' || (int) ($res['status'] ?? 0) === 3);
         return $data;
     }
 
@@ -311,7 +298,7 @@ class SkynetWidget
      *   score       success_percentage, rounded, 0 - 99 (100 is shown as 99), labeled with AIOA_SCORE_LEVELS
      *   violations  fixed / total violations (summary)
      *   alt_text    images from check-website's alt_count (see altText())
-     *   pages       scanned / selected pages
+     *   pages       scanned / all pages of the website (total_pages, as the dashboard and the PDF report show)
      * A check's total is its fixed plus its still open (total_error) violations.
      */
     private static function scoreSummary(array $data, $altCount): array
@@ -357,7 +344,7 @@ class SkynetWidget
             'alt_text'   => self::altText($altCount),
             'pages'      => [
                 'scanned' => (int) ($data['total_scan_pages'] ?? 0),
-                'total'   => (int) ($data['total_selected_pages'] ?? $data['total_pages'] ?? 0),
+                'total'   => (int) ($data['total_pages'] ?? $data['total_selected_pages'] ?? 0),
             ],
             'last_scan'  => (string) ($data['last_scan'] ?? ''),
             'report_url' => preg_match('#^https://#i', $reportUrl) ? $reportUrl : '',
@@ -365,10 +352,10 @@ class SkynetWidget
     }
 
     /**
-     * Alt Text Remediated from check-website's alt_count. Only images with a missing alt tag
-     * still need work:
-     *   fixed  total_decorative_images + total_update_alt_text + total_other_images
-     *   total  fixed + total_missing_alt_tag
+     * Alt Text Remediated from check-website's alt_count, the same figure as the dashboard:
+     *   fixed  total_decorative_images + total_update_alt_text (alt text remediated)
+     *   total  fixed + total_missing_alt_tag (still missing)
+     * total_other_images (images that already had alt text) is not counted.
      * No alt_count (check-website failed or sent none): 0 / 0.
      *
      * @param mixed $altCount
@@ -380,7 +367,7 @@ class SkynetWidget
             return max(0, (int) ($count[$key] ?? 0));
         };
 
-        $fixed = $images('total_decorative_images') + $images('total_update_alt_text') + $images('total_other_images');
+        $fixed = $images('total_decorative_images') + $images('total_update_alt_text');
         return self::ratio($fixed, $fixed + $images('total_missing_alt_tag'));
     }
 

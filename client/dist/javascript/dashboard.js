@@ -1,97 +1,163 @@
+
 /**
  * ---------------------------------------------------------------------------
- * dashboard.js - paid plan "Dashboard" button
+ * dashboard.js - "Dashboard" (paid plan) and "Renew Plan" (expired paid plan)
  * ---------------------------------------------------------------------------
- * The dashboard sign-in link ("manage_domain" from check-website, through
- * the server route, action getDashboardLink) is loaded once, as soon as the plan is
- * known to be paid (AIOA.dashboard.load, called by app.js). A click never
- * calls the API, so the dashboard opens at once:
- *   link loaded          -> opens it in a new tab
- *   link still loading   -> opens the tab at once, points it at the link when it arrives
- *   link failed to load  -> error message (reload the page to try again)
+ * Uses the existing PHP route:
  *
- *   AIOA.dashboard.load()   load the link (once per page load)
+ * routeUrl?action=openDashboard&url=<domain>
+ *
+ * PHP handles the dashboard-link API request and redirects to the
+ * dashboard sign-in link. The dashboard link never reaches JavaScript.
+ *
+ * Supports:
+ *   AIOA.dashboard.load()  - Compatibility with existing app.js.
+ *   AIOA.dashboard.reset() - Clear dashboard state on domain changes.
  */
-(function (AIOA, window) {
-  'use strict';
+(function (AIOA, window, document) {
+    'use strict';
 
-  const { $$ } = AIOA.util;
+    const { $$ } = AIOA.util;
 
-  let request = null; // the one getDashboardLink request of this page load
-  let link = '';      // the sign-in link once it has loaded
-  let failure = null; // why it could not be loaded
+    let requestVersion = 0;
 
-  /** Load the dashboard link (paid plans, once per page load) */
-  function load() {
-    if (request) {
-      return;
+    function getCurrentDomain() {
+        return String(AIOA.state.activeDomain || '')
+            .trim()
+            .toLowerCase();
     }
-    request = AIOA.api.route('getDashboardLink', { url: AIOA.state.activeDomain })
-      .then((result) => {
-        const value = result && result.link;
-        // Only ever open an https link
-        if (!value || !/^https:\/\//i.test(value)) {
-          throw new Error((result && result.error) || 'Unable to load the dashboard link.');
+
+    /**
+     * Clear dashboard state when the selected domain changes.
+     */
+    function reset() {
+        requestVersion++;
+    }
+
+    /**
+     * Build the PHP openDashboard GET URL using the routeUrl
+     * provided by the PHP layout.
+     */
+    function redirectUrl(domain) {
+        const base = AIOA.config.routeUrl;
+
+        if (!base) {
+            throw new Error('Dashboard route URL is missing.');
         }
-        link = value;
-        return value;
-      });
-    request.catch((err) => {
-      failure = err;
-    });
-  }
 
-  /** Point a tab at the link; when the browser blocked the tab, offer the link in a toast */
-  function openIn(win, url) {
-    if (win && !win.closed) {
-      win.opener = null;
-      win.location.href = url;
-    } else {
-      AIOA.ui.toast('success', 'Your dashboard link is ready', 'Your browser blocked the new tab.', { href: url, label: 'Open dashboard' });
-    }
-  }
+        const url = new URL(base, window.location.origin);
 
-  function showError(err) {
-    const reason = err instanceof TypeError ? 'Please check your connection.' : (err && err.message) || '';
-    AIOA.ui.toast('error', 'Could not open the dashboard', (reason ? reason + ' ' : '') + 'Reload the page to try again.');
-  }
+        url.searchParams.set('action', 'openDashboard');
+        url.searchParams.set('url', domain);
 
-  function openDashboard(button) {
-    if (link) {
-      openIn(window.open('', '_blank'), link);
-      return;
-    }
-    if (failure || !request) {
-      showError(failure);
-      return;
+        return url.href;
     }
 
-    // Still loading: open the tab now (inside the click, so popup blockers allow it)
-    // and point it at the link when the request that is already running finishes
-    const win = window.open('', '_blank');
-    if (win) {
-      try {
-        win.document.title = 'Opening dashboard…';
-        win.document.body.style.cssText = 'font-family:system-ui,sans-serif;display:grid;place-items:center;min-height:90vh;color:#420083';
-        win.document.body.textContent = 'Opening your All in One Accessibility dashboard…';
-      } catch (e) { /* the new tab is not scriptable, the link still works */ }
-    }
-    AIOA.ui.setBusy(button, true, 'Opening…');
+    /**
+     * Compatibility method.
+     * PHP handles the dashboard-link API request when the button is clicked.
+     */
+    function load() {
+        const domain = getCurrentDomain();
 
-    request
-      .then((url) => openIn(win, url))
-      .catch((err) => {
+        if (!domain) {
+            return Promise.reject(
+                new Error('Selected website domain is missing.')
+            );
+        }
+
+        return Promise.resolve(null);
+    }
+
+    function showError(err) {
+        const reason = err instanceof TypeError
+            ? 'Please check your connection.'
+            : (err && err.message) || '';
+
+        AIOA.ui.toast(
+            'error',
+            'Could not open the dashboard',
+            (reason ? reason + ' ' : '') + 'Please try again.'
+        );
+    }
+
+    /**
+     * Open the PHP redirect route in a new tab.
+     */
+    function openDashboard(button) {
+        const domain = getCurrentDomain();
+
+        if (!domain) {
+            showError(new Error('Please select a website first.'));
+            return;
+        }
+
+        const currentVersion = ++requestVersion;
+
+        let url;
+
+        try {
+            url = redirectUrl(domain);
+        } catch (err) {
+            showError(err);
+            return;
+        }
+
+        // Open synchronously during the click to avoid popup blocking.
+        const win = window.open('', '_blank');
+
         if (win && !win.closed) {
-          win.close();
+            try {
+                win.document.title = 'Opening dashboard…';
+
+                win.document.body.style.cssText =
+                    'font-family:system-ui,sans-serif;' +
+                    'display:grid;place-items:center;' +
+                    'min-height:90vh;color:#420083';
+
+                win.document.body.textContent =
+                    'Opening your All in One Accessibility dashboard…';
+            } catch (e) {
+                // Continue with navigation if the tab is not scriptable.
+            }
         }
-        showError(err);
-      })
-      .finally(() => AIOA.ui.setBusy(button, false));
-  }
 
-  $$('[data-aioa-dashboard]').forEach((button) => {
-    button.addEventListener('click', () => openDashboard(button));
-  });
+        if (currentVersion !== requestVersion) {
+            if (win && !win.closed) {
+                win.close();
+            }
+            return;
+        }
 
-  AIOA.dashboard = { load: load };
-})(window.AIOA, window);
+        if (win && !win.closed) {
+            win.opener = null;
+            win.location.href = url;
+        } else {
+            AIOA.ui.toast(
+                'success',
+                'Your dashboard is ready to open',
+                'Your browser blocked the new tab.',
+                {
+                    href: url,
+                    label: 'Open dashboard'
+                }
+            );
+        }
+    }
+
+    // Dashboard button click handler.
+    $$('[data-aioa-dashboard]').forEach((button) => {
+        button.addEventListener('click', () => {
+            openDashboard(button);
+        });
+    });
+
+    // Reset state when the selected website changes.
+    document.addEventListener('aioa:domain-changed', reset);
+
+    AIOA.dashboard = {
+        load: load,
+        reset: reset
+    };
+
+})(window.AIOA, window, document);

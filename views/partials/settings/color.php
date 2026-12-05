@@ -11,12 +11,19 @@
       <h2 id="color-title">Widget color</h2>
       <p class="aioa-desc">Pick a color or enter a hex code.</p>
     </div>
+   
     <!-- Live preview: the widget button in the chosen color and icon type -->
-    <div class="aioa-live" aria-hidden="true">
-      <span class="aioa-live-icon"><img class="iconimg" src="<?php echo e(AIOA_ICON_BASE); ?>aioa-icon-type-1.svg" alt="" /></span>
-      <span class="aioa-live-text">Live<br>preview</span>
-    </div>
-  </div>
+<div class="aioa-live" aria-hidden="true">
+    <span class="aioa-live-icon">
+        <img
+            class="iconimg"
+            src="<?php echo e($iconBase); ?>aioa-icon-type-1.svg"
+            alt=""
+        />
+    </span>
+    <span class="aioa-live-text">Live<br>preview</span>
+</div>
+</div>
 
   <!-- Picker + hex code + reset -->
   <div class="aioa-color-row">

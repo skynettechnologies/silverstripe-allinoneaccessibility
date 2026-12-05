@@ -1,11 +1,16 @@
-
-
 <?php
 
-use SilverStripe\Control\Director;
+use SilverStripe\Core\Manifest\ModuleResourceLoader;
 
-$iconBase = rtrim(Director::baseURL(), '/') . '/' . AIOA_ICON_BASE;
+$iconBase = ModuleResourceLoader::resourceURL(
+    'skynettechnologies/silverstripe-allinoneaccessibility:client/dist/images/icons'
+);
 
+$iconBase = rtrim($iconBase, '/') . '/';
+
+error_log('[AIOA] Icon base URL: ' . $iconBase);
+// error_log('[AIOA] iconBase = ' . $iconBase);
+// error_log('[AIOA] icon URL = ' . $iconBase . 'aioa-icon-type-1.svg');
 $bootData = [
     'domain'       => $page['domain'] ?? '',
     'name'         => $page['name'] ?? '',
@@ -13,6 +18,7 @@ $bootData = [
     'iconBase'     => $iconBase,
     'defaultColor' => AIOA_DEFAULT_COLOR,
     'routeUrl'     => $page['routeUrl'] ?? '',
+    'dashboardUrl' => 'route.php?action=openDashboard',
     'securityID'   => $page['securityID'] ?? '',
     'apiUpdateUrl' => AIOA_API_BASE . 'widget-setting-update-platform',
     'geoApiUrl'    => AIOA_GEO_API,

@@ -13,7 +13,8 @@
 (function (AIOA, document) {
   'use strict';
 
-  const { $, $$, parseHex, checkedValue, checkRadio, positionValue, wholeNumber, wholeNumberField, requiredFields } = AIOA.util;
+  //const { $, $$, parseHex, checkedValue, checkRadio, positionValue, wholeNumber, wholeNumberField, requiredFields } = AIOA.util;
+  const { $, $$, parseHex, checkedValue, checkRadio, positionValue, firstSide, wholeNumber, wholeNumberField, requiredFields } = AIOA.util;
   const state = AIOA.state;
   const config = AIOA.config;
 
@@ -24,7 +25,7 @@
     'Enter a horizontal and a vertical position from 0 to 500 px.'
   );
 
-  // Exact icon size: a whole number from 20 to 150 px while "Set an exact size in pixels" is on
+ // Exact icon size: a whole number from 24 to 150 px while "Set an exact size in pixels" is on
   const SIZE_MIN = 24;
   const SIZE_MAX = 150;
   const sizeField = requiredFields(
@@ -42,7 +43,7 @@
    * ======================================================================= */
 
   /** Normalize a widget settings response; anything missing falls back to the defaults */
-  function settingsFrom(result) {
+ function settingsFrom(result) {
     const defaults = config.defaults;
     return {
       widget_position: positionValue(result.widget_position) || defaults.widget_position,
@@ -51,10 +52,11 @@
       widget_icon_size: result.widget_icon_size || defaults.widget_icon_size,
       widget_size: result.widget_size || defaults.widget_size,
       widget_icon_size_custom: wholeNumber(result.widget_icon_size_custom, '') || '',
-      widget_position_top: wholeNumber(result.widget_position_top, 0),
-      widget_position_bottom: wholeNumber(result.widget_position_bottom, 0),
-      widget_position_left: wholeNumber(result.widget_position_left, 0),
-      widget_position_right: wholeNumber(result.widget_position_right, 0)
+      // null: that side was not saved (a saved 0 stays 0, see fill)
+      widget_position_top: wholeNumber(result.widget_position_top, null),
+      widget_position_bottom: wholeNumber(result.widget_position_bottom, null),
+      widget_position_left: wholeNumber(result.widget_position_left, null),
+      widget_position_right: wholeNumber(result.widget_position_right, null)
     };
   }
 
@@ -76,35 +78,17 @@
     checkRadio('aioa_icon_size', settings.widget_icon_size);
     updateIconImages(settings.widget_icon_type);
 
-    $('#widget_icon_size_custom').value = settings.widget_icon_size_custom;
+ $('#widget_icon_size_custom').value = settings.widget_icon_size_custom;
 
-    // Exact horizontal offset: right wins over left
-    const xField = $('#custom_position_x_value');
-    const xDirection = $('#custom_position_x_dir');
-    if (settings.widget_position_right > 0) {
-      xField.value = settings.widget_position_right;
-      xDirection.value = 'cust-pos-to-the-right';
-    } else if (settings.widget_position_left > 0) {
-      xField.value = settings.widget_position_left;
-      xDirection.value = 'cust-pos-to-the-left';
-    } else {
-      xField.value = 0;
-      xDirection.value = 'cust-pos-to-the-right'; // default direction
-    }
+    // Exact offsets: the saved side of each axis, also when it was saved as 0 (AIOA.util.firstSide).
+    // Right wins over left and bottom over top; nothing saved: To the right / To the bottom, 0 px.
+    const right = firstSide(settings.widget_position_right, settings.widget_position_left);
+    $('#custom_position_x_value').value = Math.max((right ? settings.widget_position_right : settings.widget_position_left) || 0, 0);
+    $('#custom_position_x_dir').value = right ? 'cust-pos-to-the-right' : 'cust-pos-to-the-left';
 
-    // Exact vertical offset: bottom wins over top
-    const yField = $('#custom_position_y_value');
-    const yDirection = $('#custom_position_y_dir');
-    if (settings.widget_position_bottom > 0) {
-      yField.value = settings.widget_position_bottom;
-      yDirection.value = 'cust-pos-to-the-lower';
-    } else if (settings.widget_position_top > 0) {
-      yField.value = settings.widget_position_top;
-      yDirection.value = 'cust-pos-to-the-upper';
-    } else {
-      yField.value = 0;
-      yDirection.value = 'cust-pos-to-the-lower'; // default direction
-    }
+    const bottom = firstSide(settings.widget_position_bottom, settings.widget_position_top);
+    $('#custom_position_y_value').value = Math.max((bottom ? settings.widget_position_bottom : settings.widget_position_top) || 0, 0);
+    $('#custom_position_y_dir').value = bottom ? 'cust-pos-to-the-lower' : 'cust-pos-to-the-upper';
   }
 
   /**
@@ -169,7 +153,9 @@
     const hex = parseHex($('#colorcode').value);
 
     // Whole pixels only (the fields never hold decimals, see wholeNumberField)
-    const widget_icon_size_custom = String(wholeNumber($('#widget_icon_size_custom').value, ''));
+    const widget_icon_size_custom = String(
+        wholeNumber($('#widget_icon_size_custom').value, 24) || 24
+    );
 
     // Exact offsets: only the chosen direction of each axis is sent
     // (empty only while the exact position is off: then 0, as before)
@@ -226,16 +212,12 @@
 
   /** Show the selected icon type in every preview image (.iconimg) */
 /** Show the selected icon type in every preview image (.iconimg) */
-function updateIconImages(iconType) {
-    if (!config.iconBase) {
-        console.error('AIOA icon base URL is missing.');
-        return;
-    }
-
+  function updateIconImages(iconType) {
     $$('.iconimg').forEach((img) => {
-        img.src = `${config.iconBase}${iconType}.svg`;
+      img.src = config.iconBase + iconType + '.svg';
     });
-}
+  }
+
   /** Move the icon in the "Your website" preview to the selected position */
   function updateMiniWidget() {
     const input = document.querySelector('input[name="position"]:checked');
@@ -254,6 +236,18 @@ function updateIconImages(iconType) {
     if (!on) {
       positionFields.reset();
     }
+  }
+/**
+   * "Set an exact size in pixels" switched on by the admin: an empty exact size starts from the
+   * selected preset's size in px (data-px: Big 75, Medium 65, Default 55, Small 45, Extra small 35).
+   */
+  function onCustomSizeSwitch() {
+    const field = $('#widget_icon_size_custom');
+    const preset = document.querySelector('input[name="aioa_icon_size"]:checked');
+    if ($('#custom-size-switcher').checked && field.value.trim() === '' && preset && preset.dataset.px) {
+      field.value = preset.dataset.px;
+    }
+    syncCustomSize();
   }
 
   /** Preset icon sizes <-> exact size */
@@ -343,16 +337,63 @@ function updateIconImages(iconType) {
   });
 
   // Any change marks the form as unsaved; Enter must not submit the form
- const widgetForm = $('#widget-form');
+// Track changes across all AIOA settings controls
+
+
+const dirtySelector = [
+  // Appearance tab
+  '#colorcode',
+  '#colorpicker',
+  '#custom_position_x_value',
+  '#custom_position_y_value',
+  '#widget_icon_size_custom',
+  '#custom-position-switcher',
+  '#custom-size-switcher',
+  'input[name="position"]',
+  'input[name="aioa_icon_type"]',
+  'input[name="aioa_icon_size"]',
+  'input[name="widget_size"]',
+
+  // Paid Features - links
+  '#statement_link',
+  '#report_problem_link',
+
+  // Paid Features - switches
+  '#widget_leave_page',
+  '#is_sound_disabled',
+
+  // Paid Features - mobile position switches
+  '#is_mobile_position',
+  '#custom-position-mobile-switcher',
+
+  // Paid Features - mobile preset position
+  'input[name="position_mobile"]',
+
+  // Paid Features - exact mobile position
+  '#mobile_x_value',
+  '#mobile_y_value',
+  '#mobile_x_dir',
+  '#mobile_y_dir'
+].join(', ');
+
+
+function markDirty(event) {
+    if (event.target instanceof Element && event.target.matches(dirtySelector)) {
+        setDirty(true);
+    }
+}
+
+document.addEventListener('input', markDirty);
+document.addEventListener('change', markDirty);
+
+const widgetForm = $('#widget-form');
 
 if (widgetForm) {
-    widgetForm.addEventListener('input', () => setDirty(true));
-    widgetForm.addEventListener('change', () => setDirty(true));
     widgetForm.addEventListener('submit', (e) => e.preventDefault());
 }
   // Preset / custom switches
   $('#custom-position-switcher').addEventListener('change', syncCustomPosition);
-  $('#custom-size-switcher').addEventListener('change', syncCustomSize);
+ $('#custom-size-switcher').addEventListener('change', onCustomSizeSwitch);
 
   // Whole pixels only: exact offsets kept within 0 - 500 px while typing,
   // the exact icon size (20 - 150 px) is checked when saving

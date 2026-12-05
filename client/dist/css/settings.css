@@ -11,7 +11,42 @@
 /* =====================================================
    SilverStripe - AIOA Main Settings Container
    ===================================================== */
+/* Keep picker, hex input and reset button on the first row */
+.aioa-color-row {
+    display: flex;
+    align-items: center;
+    flex-wrap: nowrap;
+    gap: 10px;
+}
 
+/* Example text on its own line */
+.aioa-hint {
+    display: block;
+    width: 100%;
+    margin: 6px 0;
+}
+
+/* Error message on its own line */
+.aioa-error {
+    display: block;
+    width: 100%;
+    margin: 4px 0 8px;
+    color: #dc2626;
+}
+
+/* Hide error when valid */
+.aioa-error[hidden] {
+    display: none !important;
+}
+
+/* Preset colors on their own line */
+.aioa-presets {
+    display: flex;
+    width: 100%;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-top: 8px;
+}
 html,
 body {
     max-width: 100%;
@@ -228,11 +263,18 @@ body {
 /* Icon size: each circle at its own diameter (--d, set in the icon-size partial), bottoms aligned */
 .aioa-size-row { --scale: 1; display: flex; flex-wrap: wrap; align-items: flex-end; gap: 14px 22px; }
 .aioa-size-row .aioa-icon { width: calc(var(--d) * var(--scale)); }
+.aioa-size-row .aioa-icon-caption { text-align: center; line-height: 1.35; }
+.aioa-icon-caption small { display: block; font-size: 12px; font-weight: 400; color: var(--muted); }
 
 /* ---------- Save bar ---------- */
-
+/* 
 .aioa-savebar {
   position: sticky; bottom: 14px; margin-top:18px; z-index: 10; display: flex; align-items: center; justify-content: space-between; gap: 14px;
+  padding: 12px 14px 12px 20px; border-radius: var(--radius); background: var(--surface); border: 1px solid var(--border);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, .08);
+} */
+.aioa-savebar {
+  position: sticky; bottom: 14px; margin-top:18px;z-index: 10; display: flex; align-items: center; justify-content: space-between; gap: 14px;
   padding: 12px 14px 12px 20px; border-radius: var(--radius); background: var(--surface); border: 1px solid var(--border);
   box-shadow: 0 4px 16px rgba(0, 0, 0, .08);
 }

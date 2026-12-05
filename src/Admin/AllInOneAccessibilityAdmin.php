@@ -8,11 +8,15 @@ use SilverStripe\Forms\FieldList;
 use SilverStripe\Forms\LiteralField;
 use SilverStripe\Security\Security;
 use SilverStripe\Security\SecurityToken;
+use SilverStripe\Core\Manifest\ModuleResourceLoader;
+use SilverStripe\Control\Director;
 
 class AllInOneAccessibilityAdmin extends LeftAndMain
 {
     private static $menu_title = 'All in One Accessibility';
+
     private static $url_segment = 'allinoneaccessibility';
+
     private static $menu_icon_class = 'font-icon-accessibility';
 
     private static $allowed_actions = [
@@ -30,33 +34,30 @@ class AllInOneAccessibilityAdmin extends LeftAndMain
         require_once $pluginRoot . '/app/helpers.php';
 
         $member = Security::getCurrentUser();
+
         $websitename = $_SERVER['HTTP_HOST'] ?? '';
 
         $query = $_GET;
 
         $query['url'] = $query['url'] ?? $websitename;
+
         $query['username'] = $query['username']
             ?? ($member ? $member->getName() : $websitename);
+
         $query['email'] = $query['email']
             ?? ($member ? $member->Email : '');
 
         $request = aioa_request($query);
 
-        // $asset = function ($path) {
-        //     $resourcePath =
-        //         'skynettechnologies/silverstripe-allinoneaccessibility:client/dist/'
-        //         . ltrim($path, '/');
-
-        //     return \SilverStripe\Core\Manifest\ModuleResourceLoader::resourceURL(
-        //         $resourcePath
-        //     );
-        // };
+        /**
+         * Resolve plugin assets through SilverStripe's module resource loader.
+         */
         $asset = function ($path) {
             $resourcePath =
                 'skynettechnologies/silverstripe-allinoneaccessibility:client/dist/'
                 . ltrim($path, '/');
 
-            return \SilverStripe\Core\Manifest\ModuleResourceLoader::resourceURL(
+            return ModuleResourceLoader::singleton()->resolveURL(
                 $resourcePath
             );
         };
@@ -66,7 +67,7 @@ class AllInOneAccessibilityAdmin extends LeftAndMain
             'name' => $request['username'] ?? '',
             'email' => $request['email'] ?? '',
             'theme' => 'light',
-            'routeUrl' => $this->Link('route'),
+            'routeUrl' => Director::absoluteURL($this->Link('route')),
             'securityID' => SecurityToken::inst()->getValue(),
         ];
 
@@ -76,16 +77,32 @@ class AllInOneAccessibilityAdmin extends LeftAndMain
             $html = '<div class="alert alert-danger">
                 All in One Accessibility layout file not found.
             </div>';
-        } else { 
+        } else {
             ob_start();
-            require $layoutFile;
-            $html = ob_get_clean();
+
+            try {
+                require $layoutFile;
+
+                $html = ob_get_clean();
+
+            } catch (\Throwable $e) {
+                ob_end_clean();
+
+                error_log(
+                    '[AIOA] Admin rendering error: ' . $e->getMessage()
+                );
+
+                error_log('[AIOA] File: ' . $e->getFile());
+
+                error_log('[AIOA] Line: ' . $e->getLine());
+
+                throw $e;
+            }
         }
 
         $formFields = FieldList::create(
             LiteralField::create('CustomUI', $html)
         );
-        
 
         return Form::create(
             $this,
@@ -96,75 +113,322 @@ class AllInOneAccessibilityAdmin extends LeftAndMain
     }
 
     /**
-     * Handle AJAX requests from the All in One Accessibility settings page.
+     * Handle AJAX requests and Dashboard redirects.
+     *
+     * GET:
+     *   route?action=openDashboard&url=example.com
+     *
+     * POST:
+     *   route?action=fetchWidgetSettings
+     *   route?action=registerDomain
+     *   route?action=fetchScanDetails
      */
     public function route()
     {
         $response = $this->getResponse();
+
+        $request = $this->getRequest();
+
+        $requestMethod = strtoupper(
+            $_SERVER['REQUEST_METHOD'] ?? 'GET'
+        );
+
+        $action = $request->getVar('action') ?? 'default';
+
+        $pluginRoot = dirname(__DIR__, 2);
+
+        require_once $pluginRoot . '/app/config.php';
+
+        require_once $pluginRoot . '/app/SkynetWidget.php';
+
+        /**
+         * ---------------------------------------------------------------
+         * Dashboard redirect (GET only)
+         * ---------------------------------------------------------------
+         *
+         * Fetch the dashboard sign-in URL only when the Dashboard button
+         * is clicked. Never expose the sign-in URL to frontend JavaScript.
+         */
+        if ($action === 'openDashboard' && $requestMethod === 'GET') {
+
+            try {
+                $result = \SkynetWidget::dashboardRedirect(
+                    $request->getVars()
+                );
+
+                $response->addHeader(
+                    'Cache-Control',
+                    'no-store'
+                );
+
+                $response->addHeader(
+                    'Referrer-Policy',
+                    'no-referrer'
+                );
+
+                if (!empty($result['location'])) {
+
+                    $response->setStatusCode(302);
+
+                    $response->addHeader(
+                        'Location',
+                        $result['location']
+                    );
+
+                    return $response;
+                }
+
+                $response->setStatusCode(
+                    $result['status'] ?? 400
+                );
+
+                $response->addHeader(
+                    'Content-Type',
+                    'text/html; charset=utf-8'
+                );
+
+                $response->setBody(
+                    $this->dashboardErrorPage(
+                        $result['error'] ?? 'Unable to open the dashboard.'
+                    )
+                );
+
+                return $response;
+
+            } catch (\Throwable $e) {
+
+                error_log(
+                    '[AIOA] Dashboard redirect error: ' . $e->getMessage()
+                );
+
+                $response->setStatusCode(500);
+
+                $response->addHeader(
+                    'Content-Type',
+                    'text/html; charset=utf-8'
+                );
+
+                $response->setBody(
+                    $this->dashboardErrorPage(
+                        'Unable to open the dashboard. Please try again.'
+                    )
+                );
+
+                return $response;
+            }
+        }
+
+        /**
+         * ---------------------------------------------------------------
+         * All other actions: POST requests only
+         * ---------------------------------------------------------------
+         */
+        if ($requestMethod !== 'POST') {
+
+            $response->setStatusCode(405);
+
+            $response->addHeader(
+                'Content-Type',
+                'application/json; charset=utf-8'
+            );
+
+            $response->addHeader(
+                'Allow',
+                'POST, GET'
+            );
+
+            $response->setBody(
+                json_encode([
+                    'error' => 'Method Not Allowed.',
+                ])
+            );
+
+            return $response;
+        }
 
         $response->addHeader(
             'Content-Type',
             'application/json; charset=utf-8'
         );
 
-        // Accept POST requests only.
-        if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
-            $response->setStatusCode(405);
-            $response->setBody(json_encode([
-                'error' => 'Method Not Allowed.',
-            ]));
+        $response->addHeader(
+            'Cache-Control',
+            'no-store'
+        );
 
-            return $response;
-        }
+        $postData = $request->postVars();
 
-        $pluginRoot = dirname(__DIR__, 2);
-
-        require_once $pluginRoot . '/app/config.php';
-        require_once $pluginRoot . '/app/SkynetWidget.php';
-
-        $action = $this->getRequest()->getVar('action');
-        $postData = $_POST;
-
+        /**
+         * ---------------------------------------------------------------
+         * AJAX action handling
+         * ---------------------------------------------------------------
+         */
         try {
+
             switch ($action) {
+
+                /**
+                 * Load widget settings.
+                 * Never registers a new domain.
+                 */
                 case 'fetchWidgetSettings':
-                    $result = \SkynetWidget::fetchWidgetSettings($postData);
+
+                    $result = \SkynetWidget::fetchWidgetSettings(
+                        $postData
+                    );
+
                     break;
 
+                /**
+                 * Register the free widget for a new domain.
+                 */
                 case 'registerDomain':
-                    $result = \SkynetWidget::registerDomain($postData);
+
+                    $result = \SkynetWidget::registerDomain(
+                        $postData
+                    );
+
                     break;
 
-                case 'getDashboardLink':
-                    $result = \SkynetWidget::getDashboardLink($postData);
-                    break;
-
+                /**
+                 * Accessibility Score tab.
+                 */
                 case 'fetchScanDetails':
-                    $result = \SkynetWidget::getScanDetails($postData);
+
+                    $result = \SkynetWidget::getScanDetails(
+                        $postData
+                    );
+
+                    break;
+
+                /**
+                 * Old action removed.
+                 * Dashboard now uses GET openDashboard.
+                 */
+                case 'getDashboardLink':
+
+                    $result = [
+                        'error' => 'This page is out of date. Reload it (Ctrl+F5, or Cmd+Shift+R on a Mac), then click Dashboard again.',
+                    ];
+
                     break;
 
                 default:
-                    $response->setStatusCode(400);
-                    $response->setBody(json_encode([
-                        'error' => 'Unknown action.',
-                    ]));
 
-                    return $response;
+                    $response->setStatusCode(400);
+
+                    $result = [
+                        'error' => 'Unknown action.',
+                    ];
+
+                    break;
             }
 
-            // SkynetWidget methods already return JSON strings.
+            /**
+             * SkynetWidget methods return JSON strings.
+             * Preserve those responses without encoding them twice.
+             */
             $response->setBody(
-                is_string($result) ? $result : json_encode($result)
+                is_string($result)
+                    ? $result
+                    : json_encode($result)
             );
 
         } catch (\Throwable $e) {
+
+            error_log(
+                '[AIOA] AJAX route error: ' . $e->getMessage()
+            );
+
+            error_log(
+                '[AIOA] File: ' . $e->getFile()
+            );
+
+            error_log(
+                '[AIOA] Line: ' . $e->getLine()
+            );
+
             $response->setStatusCode(500);
-            $response->setBody(json_encode([
-                'error' => 'Unable to process the request.',
-                'message' => $e->getMessage(),
-            ]));
+
+            $response->setBody(
+                json_encode([
+                    'error' => 'Unable to process the request.',
+                    'message' => $e->getMessage(),
+                ])
+            );
         }
 
         return $response;
+    }
+
+    /**
+     * Dashboard error page when no sign-in URL is available.
+     */
+    private function dashboardErrorPage(string $message): string
+    {
+        $text = htmlspecialchars(
+            $message,
+            ENT_QUOTES,
+            'UTF-8'
+        );
+
+        return <<<HTML
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Could not open the dashboard</title>
+
+<style>
+    body {
+        margin: 0;
+        padding: 16px;
+        min-height: 90vh;
+        display: grid;
+        place-items: center;
+        font-family: system-ui, sans-serif;
+        color: #1f1d2b;
+        background: #fff;
+    }
+
+    main {
+        max-width: 32rem;
+        text-align: center;
+    }
+
+    h1 {
+        font-size: 1.25rem;
+        color: #420083;
+    }
+
+    @media (prefers-color-scheme: dark) {
+        body {
+            color: #ece9f5;
+            background: #16141f;
+        }
+
+        h1 {
+            color: #c9b5ff;
+        }
+    }
+</style>
+</head>
+
+<body>
+<main>
+    <h1>Could not open the dashboard</h1>
+
+    <p>{$text}</p>
+
+    <p>
+        Close this tab and click <strong>Dashboard</strong>
+        on the settings page again.
+    </p>
+</main>
+</body>
+</html>
+HTML;
     }
 }

@@ -27,7 +27,10 @@
           <!-- Center cell: mini website with the icon at the selected position -->
           <div class="aioa-pos-center" aria-hidden="true">
             <span class="aioa-mini-label">Your website</span>
-            <span class="aioa-mini-widget" id="mini-widget" style="--gx:1;--gy:1"><img class="iconimg" src="<?php echo e(AIOA_ICON_BASE); ?>aioa-icon-type-1.svg" alt="" /></span>
+          <span class="aioa-mini-widget" id="mini-widget" style="--gx:1;--gy:1">
+    <img class="iconimg" src="<?php echo e($iconBase); ?>aioa-icon-type-1.svg" alt="" />
+    
+</span>
           </div>
         <?php else : ?>
           <div class="aioa-pos-option">
